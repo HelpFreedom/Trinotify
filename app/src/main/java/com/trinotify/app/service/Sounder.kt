@@ -12,12 +12,14 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
-import com.trinotify.app.logic.Modes
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import com.trinotify.app.data.Prefs
+import com.trinotify.app.logic.AlertGate
+import com.trinotify.app.logic.Modes
 import com.trinotify.app.ui.MainActivity
 
 /**
@@ -357,30 +359,32 @@ object Sounder {
         return playing
     }
 
-    // Окно объединения звуков: пачка уведомлений подряд должна дать один звук.
-    private const val ALERT_COOLDOWN_MS = 1200L
-    @Volatile private var lastAlertAt = 0L
     @Volatile private var testBypass = false
+    private val alertGate = AlertGate()
 
-    /**
-     * true не чаще одного раза за окно ALERT_COOLDOWN_MS. Несколько уведомлений,
-     * пришедших почти одновременно, озвучиваются одним общим звуком, а не какофонией.
-     */
-    @Synchronized
-    private fun shouldAlertNow(): Boolean {
-        if (testBypass) return true
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastAlertAt < ALERT_COOLDOWN_MS) return false
-        lastAlertAt = now
-        return true
+    /** true, если пакет ещё в окне таймаута после предыдущей озвучки. */
+    fun isAppInTimeout(pkg: String, timeoutMinutes: Int): Boolean {
+        if (testBypass) return false
+        return alertGate.inAppTimeout(pkg, timeoutMinutes, SystemClock.elapsedRealtime())
     }
 
-    fun notifyAllowed(context: Context, appLabel: String, title: String, text: String) {
+    private fun shouldAlertNow(pkg: String, timeoutMinutes: Int): Boolean {
+        if (testBypass) return true
+        return alertGate.shouldAlert(pkg, timeoutMinutes, SystemClock.elapsedRealtime())
+    }
+
+    fun notifyAllowed(
+        context: Context,
+        pkg: String,
+        appLabel: String,
+        title: String,
+        text: String,
+    ) {
         val prefs = Prefs.get(context)
         val quick = Modes.effective(prefs)
         if (quick == Modes.SILENT) return
         if (ringing) return // звонок важнее — не перебиваем
-        val fresh = shouldAlertNow()
+        val fresh = shouldAlertNow(pkg, prefs.appAlertTimeoutMinutes)
         if (quick == Modes.NORMAL && prefs.soundMode == "MIRROR") {
             // Зеркало показываем всегда, но озвучиваем только первое в окне.
             postMirror(context, appLabel, title, text, silent = !fresh)
@@ -415,7 +419,10 @@ object Sounder {
     fun testFullNotification(context: Context) {
         testBypass = true
         try {
-            notifyAllowed(context, "Trinotify", "Тест", "Так звучит разрешённое уведомление")
+            notifyAllowed(
+                context, context.packageName, "Trinotify", "Тест",
+                "Так звучит разрешённое уведомление",
+            )
         } finally {
             testBypass = false
         }

@@ -214,6 +214,7 @@ private fun SettingsRoot(modifier: Modifier, onOpen: (Section) -> Unit) {
 
 // ---------- Основное ----------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeneralSection() {
     val context = LocalContext.current
@@ -221,6 +222,8 @@ private fun GeneralSection() {
     var dndMode by remember { mutableStateOf(prefs.dndMode) }
     var defaultAction by remember { mutableStateOf(prefs.defaultAction) }
     var quickMode by remember { mutableStateOf(prefs.quickMode) }
+    var appAlertTimeout by remember { mutableIntStateOf(prefs.appAlertTimeoutMinutes) }
+    var appAlertTimeoutAction by remember { mutableStateOf(prefs.appAlertTimeoutAction) }
 
     SwitchRow("Режим тишины", dndMode) {
         dndMode = it; prefs.dndMode = it; Dnd.apply(context)
@@ -239,6 +242,35 @@ private fun GeneralSection() {
             }, label = { Text(actionName(a)) })
         }
     }
+
+    SubTitle("Таймаут от приложения")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Не повторять звук от одного приложения", modifier = Modifier.weight(1f))
+        Switch(checked = appAlertTimeout > 0, onCheckedChange = {
+            appAlertTimeout = if (it) 5 else 0
+            prefs.appAlertTimeoutMinutes = appAlertTimeout
+        })
+    }
+    if (appAlertTimeout > 0) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1, 2, 5, 10, 15, 30).forEach { m ->
+                FilterChip(selected = appAlertTimeout == m, onClick = {
+                    appAlertTimeout = m; prefs.appAlertTimeoutMinutes = m
+                }, label = { Text("$m мин") })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(Action.SILENCE, Action.BLOCK).forEach { a ->
+                FilterChip(selected = appAlertTimeoutAction == a, onClick = {
+                    appAlertTimeoutAction = a; prefs.appAlertTimeoutAction = a
+                }, label = { Text(actionName(a)) })
+            }
+        }
+    }
+    Hint(
+        "Если от приложения приходит пачка уведомлений, звучит только первое. " +
+                "Дальше на выбранный интервал — тихо (видно без звука) или блокировать (скрыть)."
+    )
 
     SubTitle("Быстрый режим")
     Hint("Дублируется кнопками в постоянном уведомлении в шторке.")
